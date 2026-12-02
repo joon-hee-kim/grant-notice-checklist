@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+
+# Contains the API key, so never commit it
+.streamlit/secrets.toml
+
+# Run results and real notices downloaded for measurement
+results/
+samples/real/

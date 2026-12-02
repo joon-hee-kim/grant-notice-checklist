@@ -1,0 +1,7 @@
+file,order,manual_min,review_min,missed_items,wrong_items,notes
+m1.pdf,manual_first,15.1,15.8,0,4,
+m2.pdf,tool_first,5.1,8.8,0,0,
+m3.pdf,manual_first,3.0,8.6,2,2,
+m4.pdf,tool_first,2.1,3.3,0,0,
+m5.pdf,manual_first,3.4,7.0,2,3,
+m6.pdf,tool_first,1.4,3.6,2,0,

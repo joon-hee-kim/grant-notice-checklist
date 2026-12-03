@@ -10,3 +10,8 @@ __pycache__/
 # Run results and real notices downloaded for measurement
 results/
 samples/real/
+
+# Database of the API server (the saved runs)
+data/
+*.db
+*.sqlite3

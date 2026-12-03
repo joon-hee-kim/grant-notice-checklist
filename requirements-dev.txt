@@ -2,3 +2,5 @@
 pytest>=8
 # only needed to regenerate the sample notice with samples/make_sample_pdf.py
 python-docx>=1.1
+# FastAPI's test client (tests/test_api.py) sends its requests with this
+httpx2>=2.0

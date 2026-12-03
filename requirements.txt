@@ -6,3 +6,7 @@ streamlit>=1.47
 pandas>=2.2
 openpyxl>=3.1
 tzdata
+# API server (api.py)
+fastapi>=0.160
+uvicorn>=0.30
+python-multipart>=0.0.18  # FastAPI reads an uploaded file with this

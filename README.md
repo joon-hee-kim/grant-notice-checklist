@@ -7,6 +7,7 @@ The tool is made for Korean notices and for applicants who read Korean, so its s
 
 - Demo: (link after deployment)
 - Output: on-screen checklist, Markdown, Excel, schedule calendar (.ics, with a reminder one day before a deadline)
+- API server (FastAPI): upload a PDF and get the checklist as JSON; every run is saved in an SQLite database (see [How to run](#how-to-run-macos))
 
 <!-- Take a screenshot of a run on a real notice, save it as docs/screenshot.png, and uncomment the line below -->
 <!-- ![Screenshot](docs/screenshot.png) -->
@@ -130,10 +131,10 @@ The time on the tool side is **run time + review time**. The comparison is never
 
 ## How to run (macOS)
 
-Python 3.11 or later is required.
+Python 3.11 or later is required. In a terminal, go to the folder you cloned or unzipped (`grant-notice-checklist`), then create a virtual environment and install the packages:
 
 ```bash
-cd grant-notice-checklist   # the folder you cloned or unzipped
+cd grant-notice-checklist
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -144,16 +145,22 @@ The models your key can use and their daily quotas are shown on the [Rate limit]
 
 ```bash
 export GEMINI_API_KEY="your_api_key"
-# To choose the model(s) (optional). List several separated by commas and they are tried in order.
-# export GEMINI_MODEL="gemini-3.5-flash-lite"
+```
+
+To choose the model(s), which is optional, set `GEMINI_MODEL`. List several separated by commas and they are tried in order:
+
+```bash
+export GEMINI_MODEL="gemini-3.5-flash-lite"
 ```
 
 If no model is chosen, `gemini-3.8-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` are tried in that order, and the name of the model that actually answered is recorded in the result.
 
 **Command line**
 
+The first line runs the fictional demo notice. The second is an example for notices of your own; several can be given at once.
+
 ```bash
-python cli.py samples/sample_notice.pdf          # fictional demo notice
+python cli.py samples/sample_notice.pdf
 python cli.py samples/real/notice1.pdf samples/real/notice2.pdf
 ```
 
@@ -167,12 +174,66 @@ python cli.py samples/sample_notice.pdf --mock tests/fixtures/sample_mock_respon
 
 **Web app**
 
+Copy the example settings file, then open `.streamlit/secrets.toml`, put in your API key, and save it:
+
 ```bash
-cp .streamlit/secrets.toml.example .streamlit/secrets.toml   # open it, put in your API key, and save
+cp .streamlit/secrets.toml.example .streamlit/secrets.toml
+```
+
+Then start the app:
+
+```bash
 streamlit run app.py
 ```
 
 If the `GEMINI_API_KEY` environment variable is already set, secrets.toml is not needed.
+
+**API server**
+
+```bash
+uvicorn api:app
+```
+
+`api:app` means the object named `app` in `api.py`. The server then answers at http://127.0.0.1:8000:
+
+| Request | What it does |
+|---|---|
+| `POST /runs` | Upload a notice PDF (form field `file`). The pipeline runs on it; the result is saved and returned as JSON |
+| `GET /runs` | The saved runs, newest first, without their rows (`limit` 1 to 100, `offset`) |
+| `GET /runs/{id}` | One saved run with its rows |
+| `GET /health` | `{"status": "ok"}`, to check that the server is up |
+
+http://127.0.0.1:8000/docs is a page that FastAPI builds from the code, where each request can be tried in the browser. Or, from a second terminal while the server runs:
+
+```bash
+curl -F "file=@samples/sample_notice.pdf" http://127.0.0.1:8000/runs
+curl http://127.0.0.1:8000/runs
+curl http://127.0.0.1:8000/runs/1
+```
+
+The JSON of a run has every field of `result.json`, plus its ids (`id`, `notice_id`, `sha256`) and its counts (`items`, `verified`, `needs_review`). An error comes back as `{"detail": "..."}` with a status code: 400 (the file cannot be read as a PDF with text), 413 (over 20 MB), 404 (no such run), 500 (the server has no API key), 502 (no model gave a usable answer). A malformed request (no file, a `limit` out of range) is answered by FastAPI itself with 422.
+
+The server reads `GEMINI_API_KEY` and `GEMINI_MODEL` like the command line. To try it without a key, start it with the mock response: `CHECKLIST_MOCK=tests/fixtures/sample_mock_response.json uvicorn api:app`. It has no login and no limit on the number of requests, and every upload is a call to the Gemini API, so it is meant to run on your own machine.
+
+**Database**
+
+The API server saves every run in an SQLite file, `data/checklist.db` (listed in `.gitignore`; set `CHECKLIST_DB` to use another path). `checklist/store.py` creates three tables and reads and writes them in plain SQL:
+
+| Table | One row per | Note |
+|---|---|---|
+| `notices` | PDF file | A file is told apart by its SHA-256 hash, so the same file under another name is the same notice |
+| `runs` | run of the pipeline on a notice | A notice can have many runs, and each one is kept |
+| `items` | checklist row of a run | Kept in the order of the checklist |
+
+The counts in the JSON are not stored; they are counted from `items` in SQL. A run and its rows are saved in one transaction, so a failed save leaves nothing behind. The file can also be queried directly, for example for the share of rows that passed the source check, per model:
+
+```bash
+sqlite3 -header -column data/checklist.db "
+  SELECT runs.model, COUNT(DISTINCT runs.id) AS runs, COUNT(items.id) AS items,
+         ROUND(100.0 * SUM(items.verified) / COUNT(items.id), 1) AS verified_pct
+  FROM runs JOIN items ON items.run_id = runs.id
+  GROUP BY runs.model;"
+```
 
 **Troubleshooting**: when a run fails, one error line is shown for each model, with the seconds that model took to fail. When a later model answers instead, the same lines are shown as the skipped models (`건너뛴 모델`).
 
@@ -198,7 +259,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-The tests do not call the API. With the fictional notice PDF and the mock response, they check the text repairs, the source check (verified, page corrected, partly different, not in source, number mismatch, quotes in pieces, quotes cut at a line break), the exports (Markdown, Excel, calendar), the model fallback, the web app, and the measurement summary.
+The tests do not call the Gemini API. With the fictional notice PDF and the mock response, they check the text repairs, the source check (verified, page corrected, partly different, not in source, number mismatch, quotes in pieces, quotes cut at a line break), the exports (Markdown, Excel, calendar), the model fallback, the web app, the API server and its database, and the measurement summary.
 `tests/fixtures/sample_ideal_response.json` is the answer key for the sample notice (20 items); a run on the sample can be compared against it.
 
 ## Limitations
@@ -215,6 +276,7 @@ The tests do not call the API. With the fictional notice PDF and the mock respon
 
 ```
 app.py                web app (Streamlit)
+api.py                API server (FastAPI)
 cli.py                command line + run-time log
 checklist/
   pdf_text.py         PDF → text per page
@@ -223,9 +285,10 @@ checklist/
   verify.py           source check
   export.py           Markdown · Excel · calendar
   pipeline.py         the run function that chains the steps above
+  store.py            SQLite database: saves runs and reads them back
 measure/              time-saving records (timing.csv, runs.csv) and the summary script
 samples/              fictional demo notice and the script that generates it
-tests/                tests (run without the API)
+tests/                tests (run without the Gemini API)
 ```
 
 ## How it was built

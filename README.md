@@ -5,12 +5,12 @@ An LLM (Gemini) attaches an evidence quote from the notice and its page number t
 
 The tool is made for Korean notices and for applicants who read Korean, so its screens, its output files, and the instructions it gives the LLM are in Korean. The code comments and this README are in English.
 
-- Demo: (link after deployment)
 - Output: on-screen checklist, Markdown, Excel, schedule calendar (.ics, with a reminder one day before a deadline)
 - API server (FastAPI): upload a PDF and get the checklist as JSON; every run is saved in an SQLite database (see [How to run](#how-to-run-macos))
 
-<!-- Take a screenshot of a run on a real notice, save it as docs/screenshot.png, and uncomment the line below -->
-<!-- ![Screenshot](docs/screenshot.png) -->
+![The web app showing the checklist of the fictional demo notice, with the source check result of each row](docs/screenshot.png)
+
+*A run of the fictional demo notice (`samples/sample_notice.pdf`, the `예시 공고로 해 보기` button) with `gemini-3.5-flash-lite` on 2026-12-04.*
 
 ## Why I built it
 
@@ -188,6 +188,8 @@ streamlit run app.py
 
 If the `GEMINI_API_KEY` environment variable is already set, secrets.toml is not needed.
 
+The app keeps each result for a day: the same PDF under the same name is not sent to the API again in that time, so pressing the sample button twice calls the API once.
+
 **API server**
 
 ```bash
@@ -243,15 +245,6 @@ sqlite3 -header -column data/checklist.db "
 - `400 … API key not valid`: check the API key again.
 - `응답이 체크리스트 형식에 맞지 않음` (the response does not match the checklist format): the response may have been cut off because the notice is long. Try another model.
 
-## Deployment (Streamlit Community Cloud)
-
-1. Push this folder to a GitHub repository (`.streamlit/secrets.toml` is listed in `.gitignore`, so it is not uploaded).
-2. Sign in to [share.streamlit.io](https://share.streamlit.io) with GitHub → **Create app** → choose the repository and branch, with `app.py` as the Main file.
-3. In **Advanced settings**, choose the Python version (3.12 recommended), put `GEMINI_API_KEY = "..."` (and `REPO_URL` if you like) in the Secrets box, then **Deploy**.
-4. Write the resulting `https://….streamlit.app` address under "Demo" at the top of this README.
-
-The result for the same PDF is kept and reused for a day, so even if many people press the sample button, the API is called only once.
-
 ## Tests
 
 ```bash
@@ -286,6 +279,7 @@ checklist/
   export.py           Markdown · Excel · calendar
   pipeline.py         the run function that chains the steps above
   store.py            SQLite database: saves runs and reads them back
+docs/                 the screenshot at the top of this README
 measure/              time-saving records (timing.csv, runs.csv) and the summary script
 samples/              fictional demo notice and the script that generates it
 tests/                tests (run without the Gemini API)

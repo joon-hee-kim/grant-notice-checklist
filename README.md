@@ -1,5 +1,7 @@
 # Grant Notice Checklist (지원사업 공고 체크리스트)
 
+[![CI](https://github.com/joon-hee-kim/grant-notice-checklist/actions/workflows/ci.yml/badge.svg)](https://github.com/joon-hee-kim/grant-notice-checklist/actions/workflows/ci.yml)
+
 Upload the PDF of a Korean government or public-agency grant notice, and this tool turns it into a checklist of **eligibility · exclusions · documents · schedule**.
 An LLM (Gemini) attaches an evidence quote from the notice and its page number to every item, and the code then **checks again that each quote really is in the source text**, so that items the AI copied wrongly or made up are flagged separately.
 
@@ -7,6 +9,7 @@ The tool is made for Korean notices and for applicants who read Korean, so its s
 
 - Output: on-screen checklist, Markdown, Excel, schedule calendar (.ics, with a reminder one day before a deadline)
 - API server (FastAPI): upload a PDF and get the checklist as JSON; every run is saved in an SQLite database (see [How to run](#how-to-run-macos))
+- Docker image of the API server; every push to GitHub runs the tests and builds and tries the image (GitHub Actions)
 
 ![The web app showing the checklist of the fictional demo notice, with the source check result of each row](docs/screenshot.png)
 
@@ -237,6 +240,23 @@ sqlite3 -header -column data/checklist.db "
   GROUP BY runs.model;"
 ```
 
+**Docker**
+
+The API server also runs in a container. The image holds Python 3.13, the packages in `requirements.txt`, `api.py`, and `checklist/`. The API key is handed in when the container starts and is never part of the image.
+
+```bash
+docker build -t grant-notice-checklist .
+docker run --rm -p 127.0.0.1:8000:8000 -e GEMINI_API_KEY grant-notice-checklist
+```
+
+`-e GEMINI_API_KEY` without a value passes on the key that is set in your terminal, and `127.0.0.1` makes the server reachable from your own machine only. To try it without a key, start it with the mock response, which is in the image:
+
+```bash
+docker run --rm -p 127.0.0.1:8000:8000 -e CHECKLIST_MOCK=tests/fixtures/sample_mock_response.json grant-notice-checklist
+```
+
+The runs are saved inside the container, so they are gone once it is removed (`--rm` removes it when it stops).
+
 **Troubleshooting**: when a run fails, one error line is shown for each model, with the seconds that model took to fail. When a later model answers instead, the same lines are shown as the skipped models (`건너뛴 모델`).
 
 - `503 UNAVAILABLE`: the model is temporarily overloaded on Google's side. The tool moves on to the next model; try again later if you want the first model. If the seconds in that line are large, most of the run went into waiting for this answer: put a model that answers first in `GEMINI_MODEL`.
@@ -254,6 +274,8 @@ pytest
 
 The tests do not call the Gemini API. With the fictional notice PDF and the mock response, they check the text repairs, the source check (verified, page corrected, partly different, not in source, number mismatch, quotes in pieces, quotes cut at a line break), the exports (Markdown, Excel, calendar), the model fallback, the web app, the API server and its database, and the measurement summary.
 `tests/fixtures/sample_ideal_response.json` is the answer key for the sample notice (20 items); a run on the sample can be compared against it.
+
+On GitHub, every push and pull request runs these tests on Python 3.11 and 3.13, then builds the Docker image, starts it with the mock response, and uploads the demo notice to it (`.github/workflows/ci.yml`).
 
 ## Limitations
 
@@ -283,6 +305,8 @@ docs/                 the screenshot at the top of this README
 measure/              time-saving records (timing.csv, runs.csv) and the summary script
 samples/              fictional demo notice and the script that generates it
 tests/                tests (run without the Gemini API)
+Dockerfile            container image of the API server
+.github/workflows/    CI on GitHub Actions: the tests and the Docker image
 ```
 
 ## How it was built

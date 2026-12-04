@@ -1,0 +1,58 @@
+# CI: runs on GitHub's computers at every push to main and every pull request.
+# The tests run on the oldest supported Python (3.11) and on the Python of the image (3.13). Then the Docker image
+# is built, started with the mock response, and sent the demo notice. Nothing here calls the Gemini API.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The jobs only read the repository
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests on Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: pytest
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the image
+        run: docker build -t grant-notice-checklist .
+      - name: Start the API server in a container, with the mock response instead of the Gemini API
+        run: >-
+          docker run -d --name api -p 127.0.0.1:8000:8000
+          -e CHECKLIST_MOCK=tests/fixtures/sample_mock_response.json grant-notice-checklist
+      - name: Upload the demo notice and check the counts in the answer
+        run: |
+          for _ in $(seq 30); do curl -sf http://127.0.0.1:8000/health && echo && break; sleep 1; done
+          curl -sf -F "file=@samples/sample_notice.pdf" http://127.0.0.1:8000/runs -o run.json
+          python3 - <<'EOF'
+          import json
+          run = json.load(open("run.json"))
+          counts = run["items"], run["verified"], run["needs_review"]
+          print("items, verified, needs review:", counts)
+          assert counts == (21, 18, 3)
+          EOF
+      - name: Show the server log
+        if: failure()
+        run: docker logs api

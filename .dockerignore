@@ -1,0 +1,14 @@
+# Never sent to a Docker build: the virtual environment, git data, the API key, real notices, results,
+# the database, the measurement notes, and caches
+.venv
+.git
+.streamlit/secrets.toml
+samples/real
+results
+data
+measure
+*.db
+*.sqlite3
+**/__pycache__
+**/.pytest_cache
+**/.DS_Store
